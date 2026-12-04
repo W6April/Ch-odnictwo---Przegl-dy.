@@ -1,1 +1,161 @@
 
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0f172a">
+  <title>Serwis Chłodniczy – Checklista</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-top">
+      <div>
+        <h1>Przegląd Chłodniczy</h1>
+        <p class="subtitle" id="progressText">Postęp: 0 / 0 kroków</p>
+      </div>
+      <div class="header-actions">
+        <button id="toggleModeBtn" class="btn-secondary" title="Przełącz widok">Tryb: Lista</button>
+        <button id="resetBtn" class="btn-danger-outline" title="Wyczyść formularz">Reset</button>
+      </div>
+    </div>
+    <div class="progress-bar-bg">
+      <div id="progressBarFill" class="progress-bar-fill"></div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- DANE OBIEKTU -->
+    <section class="card meta-card">
+      <h2>Dane obiektu i urządzenia</h2>
+      <div class="grid-2">
+        <div class="field">
+          <label for="clientName">Obiekt / Klient</label>
+          <input type="text" id="clientName" placeholder="np. Sklep / Komora nr 1">
+        </div>
+        <div class="field">
+          <label for="unitModel">Model agregatu / Czynnik</label>
+          <input type="text" id="unitModel" placeholder="np. Tecumseh / R449A">
+        </div>
+      </div>
+    </section>
+
+    <!-- KALKULATOR P-T / SH / SC -->
+    <section class="card calc-card">
+      <button class="accordion-toggle" id="toggleCalcBtn">
+        <span>Kalkulator P-T, Przegrzania (SH) i Dochłodzenia (SC)</span>
+        <span id="calcArrow">▼</span>
+      </button>
+      <div id="calcBody" class="calc-body hidden">
+        <div class="grid-2">
+          <div class="field">
+            <label for="refrigerantSelect">Czynnik chłodniczy</label>
+            <select id="refrigerantSelect">
+              <option value="R449A">R449A (poślizg ~4K)</option>
+              <option value="R404A">R404A</option>
+              <option value="R134a">R134a</option>
+              <option value="R290">R290 (Propan)</option>
+              <option value="R410A">R410A</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Status obliczeń</label>
+            <div id="ptStatusBadge" class="badge-neutral">Wpisz ciśnienia</div>
+          </div>
+        </div>
+
+        <div class="calc-group">
+          <h3>Strona niskiego ciśnienia (LP – Parowanie)</h3>
+          <div class="grid-2">
+            <div class="field">
+              <label for="lpPressure">Ciśnienie LP [barG]</label>
+              <input type="number" step="0.1" id="lpPressure" placeholder="np. 2.8">
+            </div>
+            <div class="field">
+              <label for="suctionTemp">Temp. rury ssawnej [°C]</label>
+              <input type="number" step="0.1" id="suctionTemp" placeholder="np. -2.5">
+            </div>
+          </div>
+          <div class="calc-result" id="shResult">Temp. rosy: — | Przegrzanie (SH): —</div>
+        </div>
+
+        <div class="calc-group">
+          <h3>Strona wysokiego ciśnienia (HP – Skraplanie)</h3>
+          <div class="grid-2">
+            <div class="field">
+              <label for="hpPressure">Ciśnienie HP [barG]</label>
+              <input type="number" step="0.1" id="hpPressure" placeholder="np. 16.5">
+            </div>
+            <div class="field">
+              <label for="liquidTemp">Temp. rury cieczowej [°C]</label>
+              <input type="number" step="0.1" id="liquidTemp" placeholder="np. 34.0">
+            </div>
+          </div>
+          <div class="calc-result" id="scResult">Temp. wrzenia: — | Dochłodzenie (SC): —</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- POMIARY PRĄDOWE SPRĘŻARKI -->
+    <section class="card calc-card">
+      <button class="accordion-toggle" id="toggleAmpBtn">
+        <span>Pomiary elektryczne (Asymetria faz 400V)</span>
+        <span id="ampArrow">▼</span>
+      </button>
+      <div id="ampBody" class="calc-body hidden">
+        <div class="grid-4">
+          <div class="field">
+            <label for="ampFLA">FLA [A]</label>
+            <input type="number" step="0.1" id="ampFLA" placeholder="Tabliczka">
+          </div>
+          <div class="field">
+            <label for="ampL1">L1 [A]</label>
+            <input type="number" step="0.1" id="ampL1" placeholder="0.0">
+          </div>
+          <div class="field">
+            <label for="ampL2">L2 [A]</label>
+            <input type="number" step="0.1" id="ampL2" placeholder="0.0">
+          </div>
+          <div class="field">
+            <label for="ampL3">L3 [A]</label>
+            <input type="number" step="0.1" id="ampL3" placeholder="0.0">
+          </div>
+        </div>
+        <div class="calc-result" id="ampResult">Asymetria faz: — (norma &le; 5%)</div>
+      </div>
+    </section>
+
+    <!-- NAWIGACJA TRYBU POJEDYNCZEGO KROKU (FOCUS MODE) -->
+    <div id="focusNav" class="focus-nav hidden">
+      <button id="prevStepBtn" class="btn-secondary">&larr; Poprzedni</button>
+      <span id="focusCounter">Krok 1 z 8</span>
+      <button id="nextStepBtn" class="btn-secondary">Następny &rarr;</button>
+    </div>
+
+    <!-- LISTA KROKÓW CHECKLISTY -->
+    <section id="stepsContainer"></section>
+
+    <!-- PODSUMOWANIE I RAPORT -->
+    <section class="card report-card">
+      <h2>Zakończenie przeglądu</h2>
+      <div class="field">
+        <label for="generalNotes">Uwagi ogólne / Zalecenia dla klienta</label>
+        <textarea id="generalNotes" rows="3" placeholder="Wpisz podsumowanie lub części do zamówienia..."></textarea>
+      </div>
+      <div class="report-buttons">
+        <button id="generateReportBtn" class="btn-primary">Generuj raport tekstowy</button>
+        <button id="printPdfBtn" class="btn-secondary">Drukuj / Zapisz PDF</button>
+      </div>
+      <div id="reportOutputBox" class="hidden">
+        <textarea id="reportOutput" rows="10" readonly></textarea>
+        <button id="copyReportBtn" class="btn-success">Kopiuj raport do schowka</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="procedures.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
