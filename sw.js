@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "hvac-pwa-v2";
+const CACHE_NAME = "hvac-pwa-v3";
 const ASSETS = [
   "./",
   "./index.html",
