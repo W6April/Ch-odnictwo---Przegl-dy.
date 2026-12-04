@@ -1,6 +1,4 @@
-
 // Tabela ciśnień względnych [barG] -> temperatura nasycenia [°C]
-// Dla mieszanin z poślizgiem (R449A, R404A): dew = punkt rosy (SH), bubble = punkt wrzenia (SC)
 const PT_TABLES = {
   R449A: [
     { p: 0.5, dew: -35.2, bubble: -39.8 },
@@ -78,29 +76,31 @@ const PT_TABLES = {
   ]
 };
 
-const STORAGE_KEY = "hvac_checklist_state_v2";
+const STORAGE_KEY = "hvac_checklist_state_v3";
+const SITES_KEY = "hvac_sites_db_v1";
+
+let sites = []; // Lista zapisanych obiektów z historią wizyt
 
 let state = {
   focusMode: false,
   currentStepIdx: 0,
-  meta: { clientName: "", unitModel: "", generalNotes: "" },
+  activeSiteId: "",
+  meta: { clientName: "", unitModel: "", foundState: "", generalNotes: "" },
   calc: { refrigerant: "R449A", lp: "", suctionTemp: "", hp: "", liquidTemp: "" },
   amps: { fla: "", l1: "", l2: "", l3: "" },
-  steps: {} // { [id]: { status: 'ok'|'warn'|null, note: '', photo: '', guideOpen: false } }
+  steps: {}
 };
 
-// Rejestracja Service Workera (tryb offline)
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
-function loadState() {
+function loadData() {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      state = { ...state, ...parsed };
-    }
+    const savedState = localStorage.getItem(STORAGE_KEY);
+    if (savedState) state = { ...state, ...JSON.parse(savedState) };
+    const savedSites = localStorage.getItem(SITES_KEY);
+    if (savedSites) sites = JSON.parse(savedSites);
   } catch (e) {
     console.warn("Błąd odczytu pamięci lokalnej", e);
   }
@@ -110,9 +110,283 @@ function saveState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (e) {
-    alert("Brak miejsca w pamięci przeglądarki (zbyt wiele zdjęć). Usuń część zdjęć lub wygeneruj PDF.");
+    alert("Brak miejsca w pamięci przeglądarki (zbyt wiele zdjęć). Usuń część zdjęć.");
   }
 }
+
+function saveSites() {
+  try {
+    localStorage.setItem(SITES_KEY, JSON.stringify(sites));
+    updateSitesUI();
+  } catch (e) {
+    alert("Brak miejsca w pamięci na zapis bazy obiektów.");
+  }
+}
+
+// --- ZARZĄDZANIE BAZĄ OBIEKTÓW ---
+
+function updateSitesUI() {
+  document.getElementById("sitesCount").textContent = sites.length;
+
+  // Aktualizacja listy rozwijanej w zakładce Przegląd
+  const select = document.getElementById("activeSiteSelect");
+  const currentVal = state.activeSiteId;
+  select.innerHTML = `<option value="">-- Nowy / Jednorazowy obiekt (bez wyboru z bazy) --</option>`;
+  sites.forEach(s => {
+    const opt = document.createElement("option");
+    opt.value = s.id;
+    opt.textContent = `${s.name}${s.address ? " (" + s.address + ")" : ""}`;
+    select.appendChild(opt);
+  });
+  select.value = currentVal || "";
+  renderLastVisitBanner();
+  renderSitesList();
+}
+
+function renderLastVisitBanner() {
+  const banner = document.getElementById("lastVisitBanner");
+  const site = sites.find(s => s.id === state.activeSiteId);
+  if (!site) {
+    banner.classList.add("hidden");
+    return;
+  }
+
+  let html = `<div><strong>Obiekt z bazy:</strong> ${site.name}</div>`;
+  if (site.controller) html += `<div><strong>Sterownik:</strong> ${site.controller} | <strong>Zawór:</strong> ${site.expansion || "—"}</div>`;
+  if (site.staticNotes) html += `<div style="color:#fde68a; margin-top:4px;"><strong>Uwaga stała:</strong> ${site.staticNotes}</div>`;
+
+  if (site.visits && site.visits.length > 0) {
+    const last = site.visits[0];
+    html += `
+      <div style="margin-top:8px; padding-top:8px; border-top:1px solid rgba(59,130,246,0.3);">
+        <div><strong>Ostatnia wizyta (${last.date}):</strong></div>
+        <div><em>Zastano wtedy:</em> ${last.foundState || "Brak opisu"}</div>
+        <div><em>Pomiary:</em> ${last.measurements || "—"}</div>
+        <div><em>Wykonano / Zalecenia:</em> ${last.notes || "—"}</div>
+      </div>
+    `;
+  } else {
+    html += `<div style="margin-top:6px; color:#94a3b8;">Brak wcześniejszych wizyt w historii tego obiektu.</div>`;
+  }
+
+  banner.innerHTML = html;
+  banner.classList.remove("hidden");
+}
+
+function renderSitesList() {
+  const container = document.getElementById("sitesListContainer");
+  const query = document.getElementById("siteSearchInput").value.toLowerCase().trim();
+  container.innerHTML = "";
+
+  const filtered = sites.filter(s =>
+    s.name.toLowerCase().includes(query) ||
+    (s.address && s.address.toLowerCase().includes(query)) ||
+    (s.gas && s.gas.toLowerCase().includes(query)) ||
+    (s.unit && s.unit.toLowerCase().includes(query))
+  );
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<p class="subtitle" style="text-align:center; padding:16px;">Brak zapisanych obiektów. Kliknij "+ Nowy punkt", aby dodać pierwszy obiekt.</p>`;
+    return;
+  }
+
+  filtered.forEach(site => {
+    const item = document.createElement("div");
+    item.className = "site-item";
+
+    const mapUrl = site.gps
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(site.gps)}`
+      : site.address
+        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(site.address)}`
+        : null;
+
+    let historyHtml = "";
+    if (site.visits && site.visits.length > 0) {
+      historyHtml = `<div class="visit-history-list hidden" id="hist-${site.id}">
+        <strong style="font-size:0.85rem;">Historia wizyt (${site.visits.length}):</strong>
+        ${site.visits.map(v => `
+          <div class="visit-entry">
+            <div class="visit-entry-date">${v.date}</div>
+            <div><strong>Stan zastany:</strong> ${v.foundState || "—"}</div>
+            <div><strong>Pomiary:</strong> ${v.measurements || "—"}</div>
+            <div><strong>Wynik / Uwagi:</strong> ${v.notes || "—"}</div>
+          </div>
+        `).join("")}
+      </div>`;
+    }
+
+    item.innerHTML = `
+      <div class="site-item-header">
+        <div>
+          <div class="site-item-title">${site.name}</div>
+          <div class="site-item-sub">${site.address || "Brak adresu"} ${site.contact ? "• " + site.contact : ""}</div>
+        </div>
+      </div>
+
+      <div class="site-tags">
+        ${site.unit ? `<span class="site-tag">Agregat: ${site.unit}</span>` : ""}
+        ${site.gas ? `<span class="site-tag">Czynnik: ${site.gas}</span>` : ""}
+        ${site.controller ? `<span class="site-tag">Sterownik: ${site.controller}</span>` : ""}
+        ${site.expansion ? `<span class="site-tag">Zawór: ${site.expansion}</span>` : ""}
+      </div>
+
+      ${site.staticNotes ? `<div class="site-static-note">${site.staticNotes}</div>` : ""}
+
+      <div class="site-actions-row">
+        <button class="btn-primary" data-start-site="${site.id}">Rozpocznij przegląd</button>
+        ${mapUrl ? `<a href="${mapUrl}" target="_blank" class="btn-secondary">Nawiguj</a>` : ""}
+        ${site.visits && site.visits.length > 0 ? `<button class="btn-secondary" data-toggle-hist="${site.id}">Historia (${site.visits.length})</button>` : ""}
+        <button class="btn-secondary" data-edit-site="${site.id}">Edytuj</button>
+        <button class="btn-danger-outline" data-del-site="${site.id}">Usuń</button>
+      </div>
+      ${historyHtml}
+    `;
+
+    // Rozpocznij przegląd na tym obiekcie
+    item.querySelector(`[data-start-site="${site.id}"]`).addEventListener("click", () => {
+      state.activeSiteId = site.id;
+      state.meta.clientName = site.name + (site.address ? ` (${site.address})` : "");
+      state.meta.unitModel = `${site.unit || ""} | ${site.gas || ""}`.trim();
+      if (site.gas) {
+        const match = ["R449A", "R404A", "R134a", "R290", "R410A"].find(r => site.gas.toUpperCase().includes(r.toUpperCase()));
+        if (match) state.calc.refrigerant = match;
+      }
+      saveState();
+      syncMetaInputs();
+      updateSitesUI();
+      switchTab("checklist");
+    });
+
+    // Historia
+    const histBtn = item.querySelector(`[data-toggle-hist="${site.id}"]`);
+    if (histBtn) {
+      histBtn.addEventListener("click", () => {
+        document.getElementById(`hist-${site.id}`).classList.toggle("hidden");
+      });
+    }
+
+    // Edycja
+    item.querySelector(`[data-edit-site="${site.id}"]`).addEventListener("click", () => {
+      openSiteForm(site);
+    });
+
+    // Usuwanie
+    item.querySelector(`[data-del-site="${site.id}"]`).addEventListener("click", () => {
+      if (confirm(`Usunąć obiekt "${site.name}" wraz z całą jego historią?`)) {
+        sites = sites.filter(x => x.id !== site.id);
+        if (state.activeSiteId === site.id) state.activeSiteId = "";
+        saveState();
+        saveSites();
+      }
+    });
+
+    container.appendChild(item);
+  });
+}
+
+function openSiteForm(site = null) {
+  const box = document.getElementById("siteFormBox");
+  box.classList.remove("hidden");
+  document.getElementById("siteFormTitle").textContent = site ? "Edytuj punkt serwisowy" : "Dodaj nowy punkt serwisowy";
+  document.getElementById("editSiteId").value = site ? site.id : "";
+  document.getElementById("siteName").value = site ? site.name : "";
+  document.getElementById("siteAddress").value = site ? site.address : "";
+  document.getElementById("siteGps").value = site ? site.gps : "";
+  document.getElementById("siteContact").value = site ? site.contact : "";
+  document.getElementById("siteUnit").value = site ? site.unit : "";
+  document.getElementById("siteGas").value = site ? site.gas : "";
+  document.getElementById("siteController").value = site ? site.controller : "";
+  document.getElementById("siteExpansion").value = site ? site.expansion : "";
+  document.getElementById("siteStaticNotes").value = site ? site.staticNotes : "";
+}
+
+function saveSiteFromForm() {
+  const name = document.getElementById("siteName").value.trim();
+  if (!name) {
+    alert("Podaj nazwę obiektu.");
+    return;
+  }
+  const editId = document.getElementById("editSiteId").value;
+  const siteData = {
+    id: editId || "site-" + Date.now(),
+    name,
+    address: document.getElementById("siteAddress").value.trim(),
+    gps: document.getElementById("siteGps").value.trim(),
+    contact: document.getElementById("siteContact").value.trim(),
+    unit: document.getElementById("siteUnit").value.trim(),
+    gas: document.getElementById("siteGas").value.trim(),
+    controller: document.getElementById("siteController").value.trim(),
+    expansion: document.getElementById("siteExpansion").value.trim(),
+    staticNotes: document.getElementById("siteStaticNotes").value.trim(),
+    visits: editId ? (sites.find(s => s.id === editId)?.visits || []) : []
+  };
+
+  if (editId) {
+    sites = sites.map(s => (s.id === editId ? siteData : s));
+  } else {
+    sites.unshift(siteData);
+  }
+
+  document.getElementById("siteFormBox").classList.add("hidden");
+  saveSites();
+}
+
+function saveCurrentVisitToSite() {
+  let targetSite = sites.find(s => s.id === state.activeSiteId);
+
+  // Jeśli użytkownik wpisał nowy obiekt ręcznie i chce go od razu dodać do bazy
+  if (!targetSite) {
+    const manualName = state.meta.clientName.trim();
+    if (!manualName) {
+      alert("Wybierz obiekt z listy lub wpisz jego nazwę przed zapisem do historii.");
+      return;
+    }
+    if (confirm(`Obiekt "${manualName}" nie jest jeszcze w bazie. Dodać go teraz do Twoich obiektów i zapisać tę wizytę?`)) {
+      targetSite = {
+        id: "site-" + Date.now(),
+        name: manualName,
+        address: "",
+        gps: "",
+        contact: "",
+        unit: state.meta.unitModel,
+        gas: state.calc.refrigerant,
+        controller: "",
+        expansion: "",
+        staticNotes: "",
+        visits: []
+      };
+      sites.unshift(targetSite);
+      state.activeSiteId = targetSite.id;
+      saveState();
+    } else {
+      return;
+    }
+  }
+
+  const issues = PROCEDURES
+    .filter(p => state.steps[p.id]?.status === "warn" || state.steps[p.id]?.note)
+    .map(p => `${p.title}: ${state.steps[p.id]?.note || "Oznaczono uwagę"}`)
+    .join("; ");
+
+  const measurements = [
+    state.calc.lp ? `LP: ${state.calc.lp} barG` : "",
+    state.calc.hp ? `HP: ${state.calc.hp} barG` : "",
+    (state.amps.l1 || state.amps.l2 || state.amps.l3) ? `Prądy: ${state.amps.l1}/${state.amps.l2}/${state.amps.l3} A` : ""
+  ].filter(Boolean).join(" | ");
+
+  const visitRecord = {
+    date: new Date().toLocaleDateString("pl-PL") + " " + new Date().toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }),
+    foundState: state.meta.foundState,
+    measurements,
+    notes: [state.meta.generalNotes, issues ? `Usterki: ${issues}` : ""].filter(Boolean).join(" | ")
+  };
+
+  targetSite.visits.unshift(visitRecord);
+  saveSites();
+  alert(`Zapisano wizytę w historii obiektu "${targetSite.name}"!`);
+}
+
+// --- KALKULATORY I CHECKLISTA ---
 
 function interpolateTemp(ref, pressure, type) {
   const table = PT_TABLES[ref];
@@ -179,7 +453,6 @@ function updateCalculators() {
   scEl.textContent = scText;
   badge.textContent = statusMsg;
 
-  // Prądy i asymetria
   const l1 = parseFloat(state.amps.l1);
   const l2 = parseFloat(state.amps.l2);
   const l3 = parseFloat(state.amps.l3);
@@ -311,7 +584,6 @@ function renderSteps() {
       </div>
     `;
 
-    // Zdarzenia przycisków
     card.querySelector('[data-action="ok"]').addEventListener("click", () => {
       state.steps[proc.id] = { ...sData, status: sData.status === "ok" ? null : "ok" };
       saveState();
@@ -372,6 +644,7 @@ function generateTextReport() {
     `PROTOKÓŁ PRZEGLĄDU CHŁODNICZEGO (${dateStr})`,
     `Obiekt: ${state.meta.clientName || "Brak danych"}`,
     `Urządzenie / Czynnik: ${state.meta.unitModel || "Brak danych"} (${state.calc.refrigerant})`,
+    `Stan zastany na miejscu: ${state.meta.foundState || "Brak uwag wstępnych"}`,
     `----------------------------------------`,
     `POMIARY TERMODYNAMICZNE:`,
     `LP: ${state.calc.lp || "—"} barG | Temp. ssania: ${state.calc.suctionTemp || "—"} °C`,
@@ -395,21 +668,46 @@ function generateTextReport() {
 
   if (state.meta.generalNotes) {
     lines.push(`----------------------------------------`);
-    lines.push(`ZALECENIA OGÓLNE: ${state.meta.generalNotes}`);
+    lines.push(`WYKONANE PRACE I ZALECENIA: ${state.meta.generalNotes}`);
   }
 
   return lines.join("\n");
 }
 
+function switchTab(tab) {
+  const checklistView = document.getElementById("checklistView");
+  const sitesView = document.getElementById("sitesView");
+  const progressWrap = document.getElementById("progressBarWrap");
+  const btnCheck = document.getElementById("tabChecklistBtn");
+  const btnSites = document.getElementById("tabSitesBtn");
+
+  if (tab === "sites") {
+    checklistView.classList.add("hidden");
+    progressWrap.classList.add("hidden");
+    sitesView.classList.remove("hidden");
+    btnSites.className = "btn-primary";
+    btnCheck.className = "btn-secondary";
+  } else {
+    sitesView.classList.add("hidden");
+    checklistView.classList.remove("hidden");
+    progressWrap.classList.remove("hidden");
+    btnCheck.className = "btn-primary";
+    btnSites.className = "btn-secondary";
+  }
+}
+
+function syncMetaInputs() {
+  document.getElementById("clientName").value = state.meta.clientName || "";
+  document.getElementById("unitModel").value = state.meta.unitModel || "";
+  document.getElementById("foundState").value = state.meta.foundState || "";
+  document.getElementById("generalNotes").value = state.meta.generalNotes || "";
+  document.getElementById("refrigerantSelect").value = state.calc.refrigerant || "R449A";
+}
+
 function init() {
-  loadState();
+  loadData();
+  syncMetaInputs();
 
-  // Wypełnienie pól z pamięci
-  document.getElementById("clientName").value = state.meta.clientName;
-  document.getElementById("unitModel").value = state.meta.unitModel;
-  document.getElementById("generalNotes").value = state.meta.generalNotes;
-
-  document.getElementById("refrigerantSelect").value = state.calc.refrigerant;
   document.getElementById("lpPressure").value = state.calc.lp;
   document.getElementById("suctionTemp").value = state.calc.suctionTemp;
   document.getElementById("hpPressure").value = state.calc.hp;
@@ -420,9 +718,88 @@ function init() {
   document.getElementById("ampL2").value = state.amps.l2;
   document.getElementById("ampL3").value = state.amps.l3;
 
-  // Nasłuchiwanie zmian
+  // Nawigacja zakładek
+  document.getElementById("tabChecklistBtn").addEventListener("click", () => switchTab("checklist"));
+  document.getElementById("tabSitesBtn").addEventListener("click", () => switchTab("sites"));
+
+  // Formularz obiektów
+  document.getElementById("newSiteToggleBtn").addEventListener("click", () => openSiteForm(null));
+  document.getElementById("cancelSiteBtn").addEventListener("click", () => document.getElementById("siteFormBox").classList.add("hidden"));
+  document.getElementById("saveSiteBtn").addEventListener("click", saveSiteFromForm);
+  document.getElementById("siteSearchInput").addEventListener("input", renderSitesList);
+
+  document.getElementById("getGpsBtn").addEventListener("click", () => {
+    if (!navigator.geolocation) {
+      alert("Twoje urządzenie nie obsługuje GPS.");
+      return;
+    }
+    const btn = document.getElementById("getGpsBtn");
+    btn.textContent = "Szukam...";
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        document.getElementById("siteGps").value = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+        btn.textContent = "Pobierz GPS";
+      },
+      () => {
+        alert("Nie udało się pobrać lokalizacji (sprawdź uprawnienia GPS w przeglądarce).");
+        btn.textContent = "Pobierz GPS";
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  });
+
+  // Wybór obiektu w checkliście
+  document.getElementById("activeSiteSelect").addEventListener("change", e => {
+    state.activeSiteId = e.target.value;
+    const site = sites.find(s => s.id === state.activeSiteId);
+    if (site) {
+      state.meta.clientName = site.name + (site.address ? ` (${site.address})` : "");
+      state.meta.unitModel = `${site.unit || ""} | ${site.gas || ""}`.trim();
+      if (site.gas) {
+        const match = ["R449A", "R404A", "R134a", "R290", "R410A"].find(r => site.gas.toUpperCase().includes(r.toUpperCase()));
+        if (match) state.calc.refrigerant = match;
+      }
+      syncMetaInputs();
+      updateCalculators();
+    }
+    saveState();
+    renderLastVisitBanner();
+  });
+
+  // Eksport / Import kopii zapasowej JSON
+  document.getElementById("exportBackupBtn").addEventListener("click", () => {
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(sites, null, 2));
+    const a = document.createElement("a");
+    a.href = dataStr;
+    a.download = `baza_serwisowa_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+  });
+
+  document.getElementById("importBackupInput").addEventListener("change", e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const imported = JSON.parse(ev.target.result);
+        if (Array.isArray(imported)) {
+          sites = imported;
+          saveSites();
+          alert(`Wczytano ${sites.length} obiektów z kopii zapasowej!`);
+        } else {
+          alert("Nieprawidłowy format pliku kopii zapasowej.");
+        }
+      } catch {
+        alert("Błąd odczytu pliku JSON.");
+      }
+    };
+    reader.readAsText(file);
+  });
+
+  // Pola tekstowe bieżącego przeglądu
   document.getElementById("clientName").addEventListener("input", e => { state.meta.clientName = e.target.value; saveState(); });
   document.getElementById("unitModel").addEventListener("input", e => { state.meta.unitModel = e.target.value; saveState(); });
+  document.getElementById("foundState").addEventListener("input", e => { state.meta.foundState = e.target.value; saveState(); });
   document.getElementById("generalNotes").addEventListener("input", e => { state.meta.generalNotes = e.target.value; saveState(); });
 
   ["refrigerantSelect", "lpPressure", "suctionTemp", "hpPressure", "liquidTemp"].forEach(id => {
@@ -443,7 +820,6 @@ function init() {
     });
   });
 
-  // Harmonijki kalkulatorów
   document.getElementById("toggleCalcBtn").addEventListener("click", () => {
     const body = document.getElementById("calcBody");
     body.classList.toggle("hidden");
@@ -456,7 +832,6 @@ function init() {
     document.getElementById("ampArrow").textContent = body.classList.contains("hidden") ? "▼" : "▲";
   });
 
-  // Tryb Focus Mode
   document.getElementById("toggleModeBtn").addEventListener("click", () => {
     state.focusMode = !state.focusMode;
     saveState();
@@ -479,15 +854,15 @@ function init() {
     }
   });
 
-  // Reset
   document.getElementById("resetBtn").addEventListener("click", () => {
-    if (confirm("Wyczyścić wszystkie wpisy, pomiary i zdjęcia z bieżącego przeglądu?")) {
+    if (confirm("Wyczyścić bieżący formularz przeglądu? (Zapisane obiekty i ich historia pozostaną nienaruszone)")) {
       localStorage.removeItem(STORAGE_KEY);
       location.reload();
     }
   });
 
-  // Raport i wydruk
+  document.getElementById("saveVisitToSiteBtn").addEventListener("click", saveCurrentVisitToSite);
+
   document.getElementById("generateReportBtn").addEventListener("click", () => {
     const box = document.getElementById("reportOutputBox");
     const out = document.getElementById("reportOutput");
@@ -506,6 +881,7 @@ function init() {
     window.print();
   });
 
+  updateSitesUI();
   updateCalculators();
   updateProgress();
   renderSteps();
