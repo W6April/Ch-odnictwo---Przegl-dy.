@@ -1,11 +1,10 @@
-
 <!DOCTYPE html>
 <html lang="pl">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#0f172a">
-  <title>Serwis Chłodniczy – Checklista</title>
+  <title>Serwis Chłodniczy – Baza i Checklista</title>
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -13,32 +12,149 @@
   <header class="app-header">
     <div class="header-top">
       <div>
-        <h1>Przegląd Chłodniczy</h1>
+        <h1>Serwis Chłodniczy</h1>
         <p class="subtitle" id="progressText">Postęp: 0 / 0 kroków</p>
       </div>
       <div class="header-actions">
-        <button id="toggleModeBtn" class="btn-secondary" title="Przełącz widok">Tryb: Lista</button>
-        <button id="resetBtn" class="btn-danger-outline" title="Wyczyść formularz">Reset</button>
+        <button id="tabChecklistBtn" class="btn-primary">Przegląd</button>
+        <button id="tabSitesBtn" class="btn-secondary">Obiekty (<span id="sitesCount">0</span>)</button>
       </div>
     </div>
-    <div class="progress-bar-bg">
+    <div class="progress-bar-bg" id="progressBarWrap">
       <div id="progressBarFill" class="progress-bar-fill"></div>
     </div>
   </header>
 
-  <main class="container">
-    <!-- DANE OBIEKTU -->
+  <!-- WIDOK 1: BAZA OBIEKTÓW / PUNKTÓW -->
+  <main class="container hidden" id="sitesView">
+    <section class="card">
+      <div class="section-header-row">
+        <h2>Twoje obiekty serwisowe</h2>
+        <button id="newSiteToggleBtn" class="btn-success">+ Nowy punkt</button>
+      </div>
+
+      <!-- FORMULARZ DODAWANIA / EDYCJI PUNKTU -->
+      <div id="siteFormBox" class="site-form-box hidden">
+        <h3 id="siteFormTitle">Dodaj nowy punkt serwisowy</h3>
+        <input type="hidden" id="editSiteId">
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="siteName">Nazwa obiektu *</label>
+            <input type="text" id="siteName" placeholder="np. Sklep Spożywczy – Komora Mięsna">
+          </div>
+          <div class="field">
+            <label for="siteAddress">Adres / Miejscowość</label>
+            <input type="text" id="siteAddress" placeholder="np. Marki, ul. Piłsudskiego 10">
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-top:8px;">
+          <div class="field">
+            <label for="siteGps">Współrzędne GPS (opcjonalnie)</label>
+            <div class="input-with-btn">
+              <input type="text" id="siteGps" placeholder="52.3245, 21.1023">
+              <button type="button" id="getGpsBtn" class="btn-secondary">Pobierz GPS</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="siteContact">Kontakt na miejscu / Dostęp</label>
+            <input type="text" id="siteContact" placeholder="np. Kierownik 600-000-000, klucz w ochronie">
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-top:8px;">
+          <div class="field">
+            <label for="siteUnit">Agregat / Sprężarka / Skraplacz</label>
+            <input type="text" id="siteUnit" placeholder="np. Tecumseh FH4524Z / Embraco">
+          </div>
+          <div class="field">
+            <label for="siteGas">Czynnik chłodniczy i ilość [kg]</label>
+            <input type="text" id="siteGas" placeholder="np. R449A – 3,8 kg (uzupełniono 2026)">
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-top:8px;">
+          <div class="field">
+            <label for="siteController">Sterownik + Hasło serwisowe (Pr2)</label>
+            <input type="text" id="siteController" placeholder="np. Dixell XR60CX (hasło: 321)">
+          </div>
+          <div class="field">
+            <label for="siteExpansion">Zawór rozprężny / Dysza / EEV</label>
+            <input type="text" id="siteExpansion" placeholder="np. Danfoss T2, dysza nr 02">
+          </div>
+        </div>
+
+        <div class="field" style="margin-top:8px;">
+          <label for="siteStaticNotes">Ważne informacje stałe (wyłącznik główny, nietypowe rozwiązania)</label>
+          <textarea id="siteStaticNotes" rows="2" placeholder="np. Wyłącznik główny na zapleczu za regałem. Woda do mycia skraplacza na zewnątrz."></textarea>
+        </div>
+
+        <div class="report-buttons">
+          <button type="button" id="saveSiteBtn" class="btn-primary">Zapisz punkt</button>
+          <button type="button" id="cancelSiteBtn" class="btn-secondary">Anuluj</button>
+        </div>
+      </div>
+
+      <!-- WYSZUKIWARKA OBIEKTÓW -->
+      <div class="field" style="margin-top:12px;">
+        <input type="text" id="siteSearchInput" placeholder="Szukaj po nazwie, miejscowości lub czynniku...">
+      </div>
+
+      <!-- LISTA ZAPISANYCH PUNKTÓW -->
+      <div id="sitesListContainer" class="sites-list"></div>
+    </section>
+
+    <!-- KOPIA ZAPASOWA BAZY -->
+    <section class="card">
+      <h2>Kopia zapasowa bazy danych</h2>
+      <p class="subtitle" style="margin-bottom:10px;">Zapisz plik JSON na telefonie lub Dysku Google, aby nie stracić historii wizyt.</p>
+      <div class="report-buttons">
+        <button id="exportBackupBtn" class="btn-secondary">Pobierz kopię (.json)</button>
+        <label class="btn-secondary" style="text-align:center; cursor:pointer;">
+          Wczytaj kopię (.json)
+          <input type="file" id="importBackupInput" accept=".json" style="display:none;">
+        </label>
+      </div>
+    </section>
+  </main>
+
+  <!-- WIDOK 2: AKTYWNY PRZEGLĄD (CHECKLISTA) -->
+  <main class="container" id="checklistView">
+    <!-- WYBÓR OBIEKTU I STAN ZASTANY -->
     <section class="card meta-card">
-      <h2>Dane obiektu i urządzenia</h2>
+      <div class="section-header-row">
+        <h2>Dane obiektu i stan zastany</h2>
+        <div class="header-actions">
+          <button id="toggleModeBtn" class="btn-secondary">Tryb: Lista</button>
+          <button id="resetBtn" class="btn-danger-outline">Reset</button>
+        </div>
+      </div>
+
+      <div class="field" style="margin-bottom:10px;">
+        <label for="activeSiteSelect">Wybierz obiekt z bazy (lub wpisz ręcznie poniżej)</label>
+        <select id="activeSiteSelect">
+          <option value="">-- Nowy / Jednorazowy obiekt (bez zapisu w bazie) --</option>
+        </select>
+      </div>
+
+      <!-- KARTA PODGLĄDU OSTATNIEJ WIZYTY NA TYM OBIEKCIE -->
+      <div id="lastVisitBanner" class="last-visit-box hidden"></div>
+
       <div class="grid-2">
         <div class="field">
-          <label for="clientName">Obiekt / Klient</label>
+          <label for="clientName">Nazwa obiektu / Klient</label>
           <input type="text" id="clientName" placeholder="np. Sklep / Komora nr 1">
         </div>
         <div class="field">
-          <label for="unitModel">Model agregatu / Czynnik</label>
-          <input type="text" id="unitModel" placeholder="np. Tecumseh / R449A">
+          <label for="unitModel">Model agregatu / Czynnik i ilość</label>
+          <input type="text" id="unitModel" placeholder="np. Tecumseh / R449A (3.5 kg)">
         </div>
+      </div>
+
+      <div class="field" style="margin-top:10px;">
+        <label for="foundState">Stan zastany po przyjeździe (co zastałeś na miejscu?)</label>
+        <textarea id="foundState" rows="2" placeholder="np. Agregat pracuje, temp. w komorze +8°C zamiast +2°C, lekko oszroniony parownik, brudny skraplacz..."></textarea>
       </div>
     </section>
 
@@ -127,7 +243,7 @@
       </div>
     </section>
 
-    <!-- NAWIGACJA TRYBU POJEDYNCZEGO KROKU (FOCUS MODE) -->
+    <!-- NAWIGACJA TRYBU POJEDYNCZEGO KROKU -->
     <div id="focusNav" class="focus-nav hidden">
       <button id="prevStepBtn" class="btn-secondary">&larr; Poprzedni</button>
       <span id="focusCounter">Krok 1 z 8</span>
@@ -137,12 +253,15 @@
     <!-- LISTA KROKÓW CHECKLISTY -->
     <section id="stepsContainer"></section>
 
-    <!-- PODSUMOWANIE I RAPORT -->
+    <!-- PODSUMOWANIE, ZAPIS DO HISTORII I RAPORT -->
     <section class="card report-card">
-      <h2>Zakończenie przeglądu</h2>
+      <h2>Zakończenie i zapis wizyty</h2>
       <div class="field">
-        <label for="generalNotes">Uwagi ogólne / Zalecenia dla klienta</label>
-        <textarea id="generalNotes" rows="3" placeholder="Wpisz podsumowanie lub części do zamówienia..."></textarea>
+        <label for="generalNotes">Wykonane czynności / Zalecenia na przyszłość</label>
+        <textarea id="generalNotes" rows="3" placeholder="Co naprawiono, co trzeba zabrać na następną wizytę..."></textarea>
+      </div>
+      <div class="report-buttons">
+        <button id="saveVisitToSiteBtn" class="btn-success">Zapisz wizytę w historii obiektu</button>
       </div>
       <div class="report-buttons">
         <button id="generateReportBtn" class="btn-primary">Generuj raport tekstowy</button>
