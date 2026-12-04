@@ -405,3 +405,142 @@ button:active {
   .guide-panel { display: none !important; }
   input, textarea { border: none; background: transparent; color: #000; padding: 0; }
 }
+
+/* DODATKOWE STYLE DLA BAZY OBIEKTÓW I HISTORII WIZYT */
+.section-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.section-header-row h2 {
+  margin-bottom: 0;
+}
+
+.site-form-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+
+.input-with-btn {
+  display: flex;
+  gap: 6px;
+}
+
+.input-with-btn button {
+  white-space: nowrap;
+  padding: 8px 10px;
+}
+
+.sites-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.site-item {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.site-item-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.site-item-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.site-item-sub {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.site-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.site-tag {
+  background: var(--card-alt);
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  color: #cbd5e1;
+}
+
+.site-static-note {
+  background: rgba(245, 158, 11, 0.1);
+  border-left: 3px solid var(--warning);
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  color: #fde68a;
+  border-radius: 4px;
+  margin-bottom: 10px;
+}
+
+.site-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.site-actions-row a,
+.site-actions-row button {
+  font-size: 0.82rem;
+  padding: 8px 10px;
+  text-decoration: none;
+}
+
+.last-visit-box {
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 12px;
+  font-size: 0.88rem;
+}
+
+.last-visit-box strong {
+  color: #93c5fd;
+}
+
+.visit-history-list {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.visit-entry {
+  background: var(--card);
+  padding: 10px;
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+
+.visit-entry-date {
+  font-weight: 700;
+  color: var(--success);
+  margin-bottom: 4px;
+}
